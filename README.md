@@ -1,6 +1,6 @@
 # Tausend
 
-Ein VR-Spiel für die Quest im Browser. Reines JavaScript mit three.js (liegt bei), kein Build, keine Bilddateien, keine Audiodateien.
+Ein VR-Spiel für die Quest im Browser. Reines JavaScript mit three.js (liegt bei), kein Build, im Browser ganz ohne Bild- und Audiodateien.
 
 ## Auf die Quest per USB
 
