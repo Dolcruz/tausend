@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Tausend</title>
+<meta name="claude:search" content="Tausend ist ein VR-Spiel im Browser für Quest-Brillen, auch mit Maus spielbar. Man dirigiert mit beiden Händen einen Schwarm aus Papierkranichen gegen Wesen aus Tinte, von hundert bis tausend Kraniche, am Ende wartet ein Tintenwal. Optik wie ein Papiertheater mit Holzschnittwellen.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23e0432a'/%3E%3Cpath d='M5 20 14 12l4 5 9-9-5 13-9 3z' fill='%23fff6e4'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:"Dela Gothic One";src:url(fonts/dela.woff2) format("woff2");font-display:block}
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:700;src:url(fonts/zen700.woff2) format("woff2");font-display:block}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#f3dfbb;color:#1a1420;font:700 17px/1.45 "Zen Kaku Gothic New","Segoe UI",sans-serif}
+#c{z-index:0;position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+main{z-index:2;position:fixed;left:clamp(20px,6vw,88px);bottom:clamp(24px,8vh,88px);width:min(440px,calc(100vw - 40px));opacity:0;transition:opacity .6s}
+.ready main{opacity:1}.play main{display:none}
+h1{font:400 clamp(58px,11vw,128px)/.95 "Dela Gothic One",sans-serif;margin:0 0 14px -4px;color:#fff6e4;-webkit-text-stroke:.16em #1a1420;paint-order:stroke fill}
+section{background:#fbf0da;padding:20px 22px 18px;border-top:7px solid #d93a24;box-shadow:7px 7px 0 #1a142055}
+p{margin:0 0 14px}#msg{margin:12px 0 0;font-size:14px}#msg:empty{display:none}
+button{font:400 18px/1 "Dela Gothic One",sans-serif;min-height:52px;padding:0 22px;border:0;background:#1a1420;color:#fff6e4;cursor:pointer;margin:0 8px 8px 0}
+button.main{background:#d93a24}button:hover{filter:brightness(1.15)}button:focus-visible{outline:4px solid #167383;outline-offset:3px}[hidden]{display:none}
+#quit{z-index:2;position:fixed;right:16px;top:16px;display:none;min-height:44px;font-size:15px;margin:0;opacity:.75}.play #quit{display:block}
+@media(max-height:520px){main{bottom:14px}h1{font-size:54px}}
+@media(prefers-reduced-motion:reduce){main{transition:none}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head><body>
+<canvas id="c" aria-label="Papiertheater auf dem Meer mit einem Schwarm Kraniche"></canvas>
+<main><h1>Tausend</h1><section>
+<p>Dirigiere mit beiden Händen einen Schwarm Papierkraniche gegen die Tinte. Jeder Kranich ist Leben und Waffe zugleich.</p>
+<button id="vr" class="main" hidden>In VR starten</button><button id="desk">Am Bildschirm spielen</button>
+<p id="msg" role="status"></p></section></main>
+<button id="quit">Beenden</button>
+<script type="module" src="js/main.js"></script>
+</body></html>
