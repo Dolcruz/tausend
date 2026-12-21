@@ -1,0 +1,12 @@
+{
+  "name": "tausend-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Baut Tausend als eigenständige Quest-App",
+  "scripts": {
+    "klang": "node backen.js klang",
+    "build": "node build.js && iwer-native pack --release --inspector --out tausend.apk",
+    "check": "node build.js && iwer-native compat --trace"
+  },
+  "devDependencies": { "@iwer/native": "2.9.2", "esbuild": "^0.25.0", "iwer": "2.9.2", "playwright": "*" }
+}

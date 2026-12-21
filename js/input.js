@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { clamp } from './util.js';
 
-const hand = () => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), send: false, guard: false, sendT: 0, live: false, kind: 'maus', joints: null, pulse() { } });
+const hand = () => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), send: false, guard: false, sendT: 0, live: false, gone: 9, kind: 'maus', joints: null, pulse() { } });
 const FINGERS = [['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'], ...['index', 'middle', 'ring', 'pinky'].map(f => ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].map(j => `${f}-finger-${j}`))];
 
 export class Input {
@@ -20,8 +20,11 @@ export class Input {
     const H = this.head;
     if (frame && space) {
       const vp = frame.getViewerPose(space); if (vp) { const p = vp.transform.position, o = vp.transform.orientation; H.x = p.x; H.y = p.y; H.z = p.z; this.v.set(1, 0, 0).applyQuaternion(this.q.set(o.x, o.y, o.z, o.w)); H.rx = this.v.x; H.rz = this.v.z; }
+      if (this.kind === 'maus') this.kind = 'hand'; // bis etwas erkannt ist, Hinweise für die bloßen Hände zeigen
       for (const h of this.hands) h.live = false;
       for (const s of frame.session.inputSources) { if (s.handedness !== 'left' && s.handedness !== 'right') continue; const h = this.hands[s.handedness === 'left' ? 0 : 1]; s.hand ? this.fromHand(h, s, frame, space) : this.fromController(h, s, frame, space); }
+      // Beim schnellen Schwingen verliert die Brille die Hand oft für einen Augenblick: so lange gilt die letzte Haltung weiter
+      for (const h of this.hands) { h.gone = h.live ? 0 : h.gone + dt; if (h.gone > 0 && h.gone < .4 && h.kind === 'hand') h.live = true; }
     } else {
       const m = this.m; H.x = camera.position.x; H.y = camera.position.y; H.z = camera.position.z; this.v.set(1, 0, 0).applyQuaternion(camera.quaternion); H.rx = this.v.x; H.rz = this.v.z; this.kind = 'maus';
       this.ray.setFromCamera(m, camera); const d = this.ray.ray.direction;
@@ -42,8 +45,9 @@ export class Input {
     const pos = {}; pos.wrist = w; for (const f of FINGERS) for (const n of f) { const p = J(n); if (!p) return; pos[n] = p; }
     h.live = true; h.kind = this.kind = 'hand'; h.joints = pos; const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), mp = pos['middle-finger-phalanx-proximal'];
     const curl = ['middle', 'ring', 'pinky'].reduce((a, f) => a + D(pos[f + '-finger-tip'], w) / D(pos[f + '-finger-phalanx-proximal'], w), 0) / 3; // offen etwa 1.8, Faust etwa 1
-    const idx = D(pos['index-finger-tip'], w) / D(pos['index-finger-phalanx-proximal'], w); h.guard = h.guard ? curl < 1.4 && idx < 1.5 : curl < 1.2 && idx < 1.3;
-    const pin = D(pos['thumb-tip'], pos['index-finger-tip']); h.want = !h.guard && (h.want ? pin < .04 : pin < .02);
+    const idx = D(pos['index-finger-tip'], w) / D(pos['index-finger-phalanx-proximal'], w); const pin = D(pos['thumb-tip'], pos['index-finger-tip']), sys = !!s.gamepad?.buttons?.[0]?.pressed;
+    h.guard = h.guard ? curl < 1.4 && idx < 1.5 : curl < 1.2 && (idx < 1.12 || (!h.want && idx < 1.3 && pin > .035)); // Kneifen mit eingerollten Fingern ist keine Faust
+    h.want = !h.guard && (h.want ? pin < .048 || sys : pin < .024 || (sys && pin < .05));
     h.pos.set(mp.x, mp.y, mp.z); const r = !h.guard && frame.getPose(s.targetRaySpace, space); if (r) { const o = r.transform.orientation; this.v.set(0, 0, -1).applyQuaternion(this.q.set(o.x, o.y, o.z, o.w)); } else this.v.set(mp.x - w.x, mp.y - w.y, mp.z - w.z).normalize();
     h.dir.lerp(this.v, .55).normalize(); h.pulse = () => { };
   }

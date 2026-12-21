@@ -1,7 +1,7 @@
 // Ablauf: Titel, neun Wellen in drei Tageszeiten, Wünsche, Wal, Morgenröte.
 import { palette } from './palette.js';
 import { MAX } from './cranes.js';
-import { DISPLAY, ICONS, INK, Panel, RED, TEXT } from './panels.js';
+import { device, DISPLAY, ICONS, INK, Panel, RED, TEXT } from './panels.js';
 import { clamp, polar, rand, smooth } from './util.js';
 
 const line = (t, n, a, b, gap, o = {}) => Array.from({ length: n }, (_, i) => [t + i * gap, 'klecks', a + (b - a) * (n > 1 ? i / (n - 1) : 0), { top: 3.4 + Math.sin(i / Math.max(1, n - 1) * Math.PI) * 2.6, ...o }]);
@@ -28,10 +28,12 @@ const WISHES = [
   { id: 'feuer', t: 'Zunder', d: 'Besiegte Tinte platzt und reißt Nachbarn mit.', f: (m, g) => g.burst += 1, max: 2 },
   { id: 'ruhe', t: 'Ruhe', d: 'Wirst du getroffen, verlierst du nur halb so viele Kraniche.', f: (m, g) => g.calm *= .5, max: 1 }
 ];
-const HINTS = {
-  send: { controller: 'Trigger halten: der Schwarm fliegt los.\nSchwing ihn durch die Tinte.', hand: 'Daumen und Zeigefinger zusammen:\nder Schwarm fliegt los.\nSchwing ihn durch die Tinte.', maus: 'Maustaste halten: der Schwarm fliegt los.\nZieh ihn durch die Tinte.' },
-  guard: { controller: 'Greiftaste halten: Fächer.\nEr wirft die Tinte zurück.', hand: 'Faust machen: Fächer.\nEr wirft die Tinte zurück.', maus: 'Rechte Maustaste halten: Fächer.\nEr wirft die Tinte zurück.' },
-  aal: 'Folge dem Aal mit dem Strahl, vom Kopf bis zum Schwanz.', laterne: 'Triff durch die Lücken im Goldschild.', wal: 'Brich die acht roten Siegel.', stirn: 'Das letzte Siegel sitzt auf der Stirn. Beide Hände!'
+const HINTS = { // icon zeigt, welche Taste oder Geste gemeint ist
+  wahl: { icon: 'send', controller: 'Ziel auf einen Zettel und\nhalte den Trigger,\nbis er ganz rot ist.', hand: 'Handfläche nach vorn und zielen.\nDaumen und Zeigefinger zusammen\nund halten, bis der Zettel rot ist.', maus: 'Ziel auf einen Zettel und\nhalte die linke Maustaste,\nbis er ganz rot ist.' },
+  send: { icon: 'send', controller: 'Trigger halten: der Schwarm greift an.\nSchwing die Hand durch die Tinte.\nLoslassen holt ihn zurück.', hand: 'Daumen und Zeigefinger zusammen: Angriff.\nSchwing die Hand durch die Tinte.\nÖffnen holt den Schwarm zurück.', maus: 'Linke Maustaste halten: Angriff.\nZieh den Schwarm durch die Tinte.\nLoslassen holt ihn zurück.' },
+  guard: { icon: 'guard', controller: 'Greiftaste am Griff halten: Fächer.\nHalt ihn vor die Tintenkugeln,\ndann fliegen sie zurück.', hand: 'Faust machen: Fächer.\nHalt ihn vor die Tintenkugeln,\ndann fliegen sie zurück.', maus: 'Rechte Maustaste halten: Fächer.\nHalt ihn vor die Tintenkugeln,\ndann fliegen sie zurück.' },
+  zahl: 'Die Zahl vor dir sind deine Kraniche.\nTreffer kosten welche, besiegte Tinte bringt neue.\nBei null ist Schluss.',
+  aal: 'Folge dem Aal mit dem Schwarm, vom Kopf bis zum Schwanz.', laterne: 'Triff durch die Lücken im Goldschild.', wal: 'Brich die acht roten Siegel.', stirn: 'Das letzte Siegel sitzt auf der Stirn. Beide Hände!'
 };
 
 export class Game {
@@ -39,10 +41,11 @@ export class Game {
   constructor(scene, flock, foes, whale, fx, sound, input) {
     Object.assign(this, { flock, foes, whale, fx, sound, input }); foes.game = whale.game = this;
     this.board = new Panel(scene, 1.24, .5, 420, { curve: .12 }); this.board.mesh.position.set(0, .5, -2.15); this.board.mesh.rotation.x = -.43;
-    this.hintP = new Panel(scene, 2.5, .62, 300, { curve: .06 }); this.hintP.mesh.position.set(0, 1.02, -4.3); this.hintP.mesh.rotation.x = -.14; this.hintP.u.uOpen.value = 0;
+    this.hintP = new Panel(scene, 2.7, .84, 300, { curve: .06 }); this.hintP.mesh.position.set(0, 1.02, -4.3); this.hintP.mesh.rotation.x = -.14; this.hintP.u.uOpen.value = 0;
     this.title = new Panel(scene, 7.4, 2.1, 210, { alpha: true }); this.title.mesh.renderOrder = 20;
     this.strips = [0, 1, 2].map(() => { const p = new Panel(scene, 1.3, 2.7, 330, { curve: .05 }); p.u.uSway.value = .5; return p; }); this.opts = [];
     try { this.best = JSON.parse(localStorage.getItem('tausend.best')); } catch { }
+    try { this.known = !!localStorage.getItem('tausend.geuebt'); } catch { } if (this.best) this.known = true;
     this.resetRun(); this.toTitle();
   }
   resetRun() { this.luck = 1; this.reflect = 1; this.burst = 0; this.calm = 1; this.taken = {}; Object.assign(this.flock.mods, { speed: 1, dmg: 1, magnet: 1, guard: 1, gold: 0, wash: 1 }); this.stats = { t: 0, lost: 0, chain: 0, kills: 0, parry: 0, peak: 0 }; this.flock.reset(100); this.save = null; }
@@ -52,13 +55,16 @@ export class Game {
     const put = (s, px, y, font) => { x.font = `${font.includes('Zen') ? 700 : 400} ${px}px ${font}`; const wide = x.measureText(s).width, k = Math.min(1, p.w * .93 / wide); x.save(); x.translate(p.w / 2, y); x.scale(k, k); x.strokeStyle = INK; x.lineWidth = px * .2; x.strokeText(s, 0, 0); x.fillStyle = '#fff6e4'; x.fillText(s, 0, 0); x.restore(); };
     put(big, 190, small ? 150 : 220, DISPLAY); if (small) put(small, 62, 335, TEXT); p.done(); this.titleT = dur; p.mesh.visible = true;
   }
-  hint(k) { if (!k || this.seen?.[k]) { this.hintT = 0; return; } const h = HINTS[k], s = typeof h === 'string' ? h : h[this.input.kind]; const p = this.hintP; p.paper(); p.x.fillStyle = RED; p.x.fillRect(0, 0, 14, p.h); p.x.fillRect(p.w - 14, 0, 14, p.h); p.fit(s, 45, p.w * .9, p.h * .86); p.done(); this.hintT = 13; this.hintK = k; }
+  hint(k, dur = 13) {
+    if (!k) { this.hintT = 0; return; } const h = HINTS[k], s = typeof h === 'string' ? h : h[this.input.kind], p = this.hintP; p.paper(); p.x.fillStyle = RED; p.x.fillRect(0, 0, 14, p.h); p.x.fillRect(p.w - 14, 0, 14, p.h);
+    if (h.icon) { device(p.x, 128, p.h / 2, p.h / 235, this.input.kind, h.icon); p.fit(s, 45, p.w - 290, p.h * .84, INK, 1.3, p.w / 2 + 110); } else p.fit(s, 45, p.w * .9, p.h * .86); p.done(); this.hintT = dur; this.hintK = k; this.hintFor = this.input.kind;
+  }
 
   // Auswahl per Schwarm: Zettel hängen in der Luft, Kraniche füllen sie rot
   offer(list, cb) {
     this.opts = list.map((o, i) => { const p = this.strips[i], n = list.length, az = (i - (n - 1) / 2) * (this.foes.arc < .5 ? 13 : 25), q = polar(az, 6.4, 2.35), H = this.input.head; p.mesh.position.set(H.x + q.x, H.y + .02, H.z + q.z); p.mesh.rotation.set(0, -az * Math.PI / 180, 0); p.u.uFill.value = 0; p.u.uFlash.value = 0; p.u.uOpen.value = 0; p.mesh.visible = true; this.drawStrip(p, o);
       const t = { x: p.mesh.position.x, y: p.mesh.position.y, z: p.mesh.position.z, vx: 0, vy: 0, vz: 0, r: .85, on: false, pull: true, clean: true, fill: 0, o, p }; t.hit = (d, h, x, y, z) => { t.fill += 1 / Math.max(26, this.flock.n * .2); t.p.u.uFlash.value = .25; this.sound.hit(0); this.fx.emit(x, y, z, rand(-1, 1), 1, rand(1), .06, .5, 'zinnober'); }; return t; });
-    this.pick = cb; this.optT = 0; this.armed = false;
+    this.pick = cb; this.optT = 0; this.armed = false; this.hint('wahl', 1e9);
   }
   drawStrip(p, o) {
     const { x, w, h } = p; p.paper(); x.fillStyle = INK; x.fillRect(0, 0, w, 22); x.fillRect(0, h - 22, w, 22); x.beginPath(); x.arc(w / 2, 64, 15, 0, 7); x.fill();
@@ -68,11 +74,22 @@ export class Game {
   updateOffer(dt) {
     if (!this.opts.length) return; this.optT += dt; const H = this.input.hands; if (this.optT > .7 && H.every(h => !h.send)) this.armed = true;
     for (const o of this.opts) { const u = o.p.u; u.uOpen.value = smooth(0, .6, this.optT); u.uFlash.value *= Math.exp(-9 * dt); u.uFill.value += (o.fill - u.uFill.value) * Math.min(1, dt * 14); if (o.fill > 0 && o.fill < 1) o.fill = Math.max(0, o.fill - dt * .12); if (this.armed && !o.on) { o.on = true; this.foes.targets.push(o); }
-      if (o.fill >= 1) { const cb = this.pick, c = o.o; for (const q of this.opts) { q.on = false; q.p.mesh.visible = false; this.fx.burst(q.x, q.y, q.z, q === o ? 50 : 12, q === o ? 6 : 3, q === o ? .26 : .16, q === o ? ['zinnober', 'papier', 'gold'] : ['papier']); } this.fx.ring(o.x, o.y, o.z, 3, 'zinnober', .5); this.opts = []; this.sound.chime(); this.sound.clapper(1); this.input.hands.forEach(h => h.pulse(.6, 120)); cb(c); return; } }
+      if (o.fill >= 1) { const cb = this.pick, c = o.o; for (const q of this.opts) { q.on = false; q.p.mesh.visible = false; this.fx.burst(q.x, q.y, q.z, q === o ? 50 : 12, q === o ? 6 : 3, q === o ? .26 : .16, q === o ? ['zinnober', 'papier', 'gold'] : ['papier']); } this.fx.ring(o.x, o.y, o.z, 3, 'zinnober', .5); this.opts = []; this.hint(); this.sound.chime(); this.sound.clapper(1); this.input.hands.forEach(h => h.pulse(.6, 120)); cb(c); return; } }
   }
 
-  toTitle() { this.state = 'titel'; this.whale.end(); this.foes.clear(); palette.set('morgen', 2); this.sound.mood('morgen'); this.sound.want = 0; this.board.mesh.visible = false; this.opts = []; this.strips.forEach(s => s.mesh.visible = false); }
-  titleOffer() { const o = [{ id: 'falz', t: 'Beginnen', d: 'Triff diesen Zettel mit deinem Schwarm.' }]; if (this.best) o.push({ id: 'sog', t: 'Endlos', d: `Wellen ohne Ende.\nDein Rekord: Welle ${this.best.endless || 0}` }); this.state = 'titel'; this.heading('Tausend', 'Wer tausend Kraniche faltet, hat einen Wunsch frei.', 1e9); this.offer(o, c => { this.titleT = .5; this.resetRun(); this.endless = c.id === 'sog'; this.board0(); this.startWave(0); }); }
+  toTitle() { this.state = 'titel'; this.hintT = 0; this.whale.end(); this.foes.clear(); palette.set('morgen', 2); this.sound.mood('morgen'); this.sound.want = 0; this.board.mesh.visible = false; this.opts = []; this.strips.forEach(s => s.mesh.visible = false); }
+  titleOffer() {
+    const o = [{ id: 'falz', t: 'Beginnen', d: this.known ? 'Neun Wellen, dann der Wal.' : 'Erst zwei Handgriffe üben, dann geht es los.' }]; if (this.best) o.push({ id: 'sog', t: 'Endlos', d: `Wellen ohne Ende.\nDein Rekord: Welle ${this.best.endless || 0}` }); if (this.known) o.push({ id: 'spiegel', t: 'Üben', d: 'Angreifen und abwehren in Ruhe ausprobieren.' });
+    this.state = 'titel'; this.heading('Tausend', 'Wer tausend Kraniche faltet, hat einen Wunsch frei.', 1e9); this.offer(o, c => { this.titleT = .5; this.resetRun(); this.endless = c.id === 'sog'; this.board0(); if (c.id === 'spiegel' || !this.known) this.practice(0); else this.startWave(0); });
+  }
+  // Übung: jeder Schritt wartet, bis der Handgriff wirklich geklappt hat. Treffer kosten hier nichts.
+  practice(i) { this.state = 'uebung'; this.foes.clear(); this.step = i; this.stepT = 0; this.stats.kills = this.stats.parry = 0; this.foes.tough = i ? 40 : 1; this.foes.speed = .8; this.stepAll = 0; this.sound.want = 1; this.heading(['Angreifen', 'Abwehren', 'Bereit?'][i], '', 3); this.hint(['send', 'guard', 'zahl'][i], 1e9); this.sound.clapper(1); }
+  updatePractice(dt, sdt) {
+    this.stepT += dt; this.stepAll += dt; const i = this.step, empty = !this.foes.alive && this.stepT > 1.2;
+    if (i === 0) { if (this.stats.kills >= 4) { this.sound.chime(true); this.practice(1); } else if (empty) { this.stepT = 0; [-16, 0, 16].forEach(a => this.foes.spawn('klecks', a, { top: 4.5 })); } }
+    else if (i === 1) { if (this.stats.parry >= 2 || this.stepAll > 60) { this.foes.clear(); this.sound.chime(true); this.practice(2); } else if (empty) { this.stepT = 0; this.foes.spawn('spucker', 0, {}); } }
+    else if (this.stepT > 6.5) { this.known = true; try { localStorage.setItem('tausend.geuebt', '1'); } catch { } this.hint(); this.resetRun(); this.startWave(0); }
+  }
 
   startWave(i) {
     this.wave = i; this.state = 'welle'; this.wt = -1.6; this.ei = 0; const W = this.endless ? this.makeWave(i) : WAVES[i]; this.W = W; const k = Math.min(i, 9);
@@ -116,7 +133,8 @@ export class Game {
     if (this.state === 'welle') {
       this.stats.t += dt; this.wt += sdt; while (this.ei < this.W.ev.length && this.W.ev[this.ei][0] <= this.wt) { const [, k, az, o] = this.W.ev[this.ei++]; this.foes.spawn(k, az, { ...o }); }
       if (this.ei >= this.W.ev.length && !this.foes.alive) { const next = () => this.wave >= 8 && !this.endless ? this.startBoss() : this.startWave(this.wave + 1); this.sound.chime(true); this.slow = .35; if (this.endless) this.record({ endless: Math.max(this.best?.endless || 0, this.wave + 1) }); this.W.wish ? this.wishes(next) : next(); }
-    } else if (this.state === 'wal') { this.stats.t += dt; if (this.bossT > 0 && (this.bossT -= dt) <= 0) this.whale.begin((150 + this.flock.n * .5) * Math.sqrt(this.flock.mods.dmg), this.foes.arc); }
+    } else if (this.state === 'uebung') this.updatePractice(dt, sdt);
+    else if (this.state === 'wal') { this.stats.t += dt; if (this.bossT > 0 && (this.bossT -= dt) <= 0) this.whale.begin((150 + this.flock.n * .5) * Math.sqrt(this.flock.mods.dmg), this.foes.arc); }
     else if (this.state === 'sieg') {
       this.endT += dt; if (F.n < MAX && this.endT > 1) { this.gainAcc = (this.gainAcc || 0) + dt * 130; const k = this.gainAcc | 0; this.gainAcc -= k; const b = this.whale.spine[5]; F.gain(k, b.x, b.y, b.z, 5); }
       if (this.endT > 9.5 && !this.shown) { this.shown = true; const t = Math.round(this.stats.t), s = `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`; const nb = !this.best?.time || t < this.best.time; if (nb) this.record({ time: t }); this.heading('Wünsch dir was', `${s} Minuten · ${this.stats.lost} verloren · längste Kette ${this.stats.chain}`, 1e9); this.offer([{ id: 'ruhe', t: 'Noch einmal', d: nb ? 'Neue Bestzeit.\nDer Wal bleibt noch ein bisschen.' : 'Der Wal bleibt noch ein bisschen.' }], () => { this.shown = this.wished = false; this.titleT = .4; this.toTitle(); }); }
@@ -128,7 +146,10 @@ export class Game {
     S.flock(Math.min(1, F.out[0] / 120), Math.min(1, F.out[1] / 120), Math.min(1, F.n / 500));
     // Tafeln
     this.titleT -= dt; const T = this.title.mesh; if (T.visible) { const a = smooth(0, .5, this.titleT), H = I.head; T.position.set(H.x, H.y + 3.1 + (1 - a) * .6, H.z - 10); this.title.u.uOpen.value = Math.min(1, a, 1); if (this.titleT <= 0) T.visible = false; }
-    this.hintT = (this.hintT || 0) - dt; const o = this.hintP.u.uOpen; o.value += ((this.hintT > 0 && !this.opts.length ? 1 : 0) - o.value) * Math.min(1, dt * 7); this.hintP.mesh.visible = o.value > .01;
+    this.idle = I.hands.some(h => h.send) || this.state !== 'welle' || !this.foes.alive ? 0 : (this.idle || 0) + dt; if (this.idle > 8 && this.hintT <= 0) { this.idle = 0; this.hint('send', 8); } // wer nicht angreift, bekommt den Handgriff noch einmal gezeigt
+    if (this.hintT > 0 && this.hintFor !== I.kind) this.hint(this.hintK, this.hintT); // Controller weggelegt oder aufgenommen
+    this.hintT = (this.hintT || 0) - dt; const o = this.hintP.u.uOpen, M = this.hintP.mesh; o.value += ((this.hintT > 0 ? 1 : 0) - o.value) * Math.min(1, dt * 7); M.visible = o.value > .01;
+    if (this.opts.length) { M.position.set(I.head.x, I.head.y - .98, I.head.z - 2.6); M.rotation.x = -.38; M.scale.setScalar(.52); } else { M.position.set(0, 1.02, -4.3); M.rotation.x = -.14; M.scale.setScalar(1); }
     this.board.u.uFlash.value = 0; this.bumpN = this.bumpN ?? F.n; this.bump = Math.max(0, (this.bump || 0) - dt * 5); if (F.n > this.bumpN) this.bump = Math.min(1, this.bump + .3); this.bumpN = F.n;
   }
   restore() { const s = this.save; Object.assign(this.flock.mods, s.mods); this.luck = s.luck; this.reflect = s.reflect; this.burst = s.burst; this.calm = s.calm; this.taken = { ...s.taken }; this.flock.reset(s.n); this.wished = false; if (s.i === 9) this.startBoss(); else this.startWave(s.i); }

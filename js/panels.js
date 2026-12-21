@@ -17,11 +17,23 @@ export class Panel {
   }
   paper() { const { x, w, h } = this; x.fillStyle = PAP; x.fillRect(0, 0, w, h); x.globalAlpha = .05; x.strokeStyle = '#7a5a30'; for (let i = 0; i < 160; i++) { const a = Math.random() * w, b = Math.random() * h; x.lineWidth = 1 + Math.random() * 2; x.beginPath(); x.moveTo(a, b); x.lineTo(a + Math.random() * 60 - 30, b + Math.random() * 30 - 15); x.stroke(); } x.globalAlpha = 1; }
   text(s, px, X, Y, col = INK, font = TEXT, maxW = this.w * .84, lh = 1.28, align = 'center') { const x = this.x; x.font = `700 ${px}px ${font}`; x.fillStyle = col; x.textAlign = align; x.textBaseline = 'middle'; const L = []; for (const para of s.split('\n')) { let l = ''; for (const w of para.split(' ')) { const q = l ? l + ' ' + w : w; if (x.measureText(q).width > maxW && l) { L.push(l); l = w; } else l = q; } L.push(l); } L.forEach((l, i) => x.fillText(l, X, Y + i * px * lh)); return Y + L.length * px * lh; }
-  fit(s, px, maxW, maxH, col = INK, lh = 1.3) { // zentriert, schrumpft bis alles passt
+  fit(s, px, maxW, maxH, col = INK, lh = 1.3, cx = this.w / 2) { // zentriert, schrumpft bis alles passt
     const x = this.x, wrap = q => { x.font = `700 ${q}px ${TEXT}`; const L = []; for (const para of s.split('\n')) { let l = ''; for (const w of para.split(' ')) { const t = l ? l + ' ' + w : w; if (x.measureText(t).width > maxW && l) { L.push(l); l = w; } else l = t; } L.push(l); } return L; };
-    let L = wrap(px); while (L.length * px * lh > maxH) L = wrap(--px); x.fillStyle = col; x.textAlign = 'center'; x.textBaseline = 'middle'; L.forEach((l, i) => x.fillText(l, this.w / 2, this.h / 2 + (i - (L.length - 1) / 2) * px * lh));
+    const want = s.split('\n').length; let L = wrap(px); while (L.length * px * lh > maxH || (L.length > want && px > 34)) L = wrap(--px); x.fillStyle = col; x.textAlign = 'center'; x.textBaseline = 'middle'; L.forEach((l, i) => x.fillText(l, cx, this.h / 2 + (i - (L.length - 1) / 2) * px * lh));
   }
   done() { this.t.needsUpdate = true; return this; }
+}
+// Womit wird gesteuert? Controller von der Seite, Hand oder Maus, das Gemeinte in Zinnober.
+export function device(x, X, Y, k, kind, what) {
+  const send = what === 'send', L = (w, c, ...p) => { x.lineWidth = w; x.strokeStyle = c; x.beginPath(); p.forEach(([a, b], i) => x[i ? 'lineTo' : 'moveTo'](a, b)); x.stroke(); };
+  x.save(); x.translate(X, Y); x.scale(k, k); x.lineCap = x.lineJoin = 'round';
+  if (kind === 'controller') {
+    L(13, send ? RED : '#8d8390', [-52, -20], [-58, 0], [-48, 16]); L(44, INK, [-22, -36], [22, -30]); L(38, INK, [22, -24], [46, 72]); L(8, INK, [-14, -58], [-14, -74]); L(16, INK, [-20, -78], [-8, -78]); L(15, send ? '#8d8390' : RED, [2, 12], [12, 44]);
+  } else if (kind === 'hand') {
+    if (send) { L(46, INK, [22, 26], [26, 44]); L(30, INK, [40, 60], [50, 84]); L(17, INK, [36, 10], [30, -34], [22, -66]); L(17, INK, [48, 18], [54, -20], [52, -50]); L(17, INK, [16, 10], [-10, -34], [-44, -30]); L(19, INK, [4, 40], [-28, 24], [-46, -8]); x.fillStyle = RED; x.beginPath(); x.arc(-50, -20, 17, 0, 7); x.fill(); }
+    else { L(30, INK, [34, 46], [48, 84]); L(62, RED, [-14, -10], [18, 6]); [-34, -14, 6, 26].forEach((a, i) => L(5, PAP, [a, -38 + i * 7], [a - 5, -6 + i * 7])); L(18, INK, [-34, 24], [6, 36]); }
+  } else { L(76, INK, [0, -24], [0, 30]); x.fillStyle = RED; x.beginPath(); if (send) { x.moveTo(-3, -58); x.arc(-3, -24, 33, -Math.PI / 2, Math.PI, true); x.lineTo(-3, -24); } else { x.moveTo(3, -58); x.arc(3, -24, 33, -Math.PI / 2, 0); x.lineTo(3, -24); } x.fill(); }
+  x.restore();
 }
 // Einfache Zeichen für die Wunschzettel, alle im Raster -50..50
 export const ICONS = {

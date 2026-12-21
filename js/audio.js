@@ -11,15 +11,19 @@ export class Sound {
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .18;
     this.master = c.createGain(); this.master.gain.value = .85; const soft = c.createWaveShaper(), cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const v = (i / 512 - 1) * 2, a = Math.abs(v); cv[i] = Math.sign(v) * (a < .6 ? a : .6 + .38 * Math.tanh((a - .6) / .38)); } soft.curve = cv; const half = c.createGain(); half.gain.value = .5; this.master.connect(comp).connect(half).connect(soft).connect(c.destination);
     this.music = c.createGain(); this.music.gain.value = .8; this.music.connect(this.master); this.sfx = c.createGain(); this.sfx.connect(this.master);
-    const L = c.sampleRate * 2.4 | 0, ir = c.createBuffer(2, L, c.sampleRate); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); let lp = 0; for (let i = 0; i < L; i++) { const t = i / L; lp += ((Math.random() * 2 - 1) - lp) * (.65 - .5 * t); d[i] = lp * Math.pow(1 - t, 2.6); } }
-    this.verb = c.createConvolver(); this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = .5; this.verb.connect(vg).connect(this.master);
-    const n = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), nd = n.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1; this.noise = n;
-    this.pl = [146.83, 293.66, 587.33].map(f => this.karplus(f, f > 500 ? 1.3 : 2.2, .5));
-    this.taiko = this.drum(62, 128, .75, .22); this.taikoS = this.drum(108, 200, .38, .35); this.wood = this.clap();
+    this.make(this.master);
     // Meer, Wind und Flügelrauschen laufen dauerhaft
     this.sea = this.loop('lowpass', 420, .5, .05); this.wind = this.loop('bandpass', 700, .8, .012); this.wings = [this.loop('bandpass', 1900, .7, 0, -.55), this.loop('bandpass', 2150, .7, 0, .55)];
     this.pad = [0, 7, 12].map((s, i) => { const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); o.type = i === 2 ? 'triangle' : 'sawtooth'; o.frequency.value = 73.42 * 2 ** (s / 12); o.detune.value = i * 5 - 5; f.type = 'lowpass'; f.frequency.value = 320; g.gain.value = 0; o.connect(f).connect(g); g.connect(this.music); g.connect(this.verb); o.start(); return { o, g, s, f }; });
     this.t0 = c.currentTime + .1; this.n = 0; this.motif(); 
+  }
+  make(out) { // Raumklang und Instrumente, auch vom Backskript der Quest-App benutzt
+    const c = this.ctx;
+    const L = c.sampleRate * 2.4 | 0, ir = c.createBuffer(2, L, c.sampleRate); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); let lp = 0; for (let i = 0; i < L; i++) { const t = i / L; lp += ((Math.random() * 2 - 1) - lp) * (.65 - .5 * t); d[i] = lp * Math.pow(1 - t, 2.6); } }
+    this.verb = c.createConvolver(); this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = .5; this.verb.connect(vg).connect(out);
+    const n = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), nd = n.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1; this.noise = n;
+    this.pl = [146.83, 293.66, 587.33].map(f => this.karplus(f, f > 500 ? 1.3 : 2.2, .5));
+    this.taiko = this.drum(62, 128, .75, .22); this.taikoS = this.drum(108, 200, .38, .35); this.wood = this.clap();
   }
   karplus(f, len, damp) { const c = this.ctx, sr = c.sampleRate, N = Math.round(sr / f), L = sr * len | 0, b = c.createBuffer(1, L, sr), d = b.getChannelData(0), r = new Float32Array(N); let lp = 0, peak = 0; for (let i = 0; i < N; i++) { lp += ((Math.random() * 2 - 1) - lp) * damp; r[i] = lp; } for (let i = 0, p = 0; i < L; i++) { const q = (p + 1) % N, v = r[p]; r[p] = (r[p] * .52 + r[q] * .48) * .9985; p = q; d[i] = v; } for (let i = 0; i < L; i++) { d[i] *= Math.min(1, (L - i) / (sr * .2)); peak = Math.max(peak, Math.abs(d[i])); } for (let i = 0; i < L; i++) d[i] *= .8 / peak; return b; }
   drum(lo, hi, len, nz) { const c = this.ctx, sr = c.sampleRate, L = sr * len | 0, b = c.createBuffer(1, L, sr), d = b.getChannelData(0); let ph = 0, lp = 0; for (let i = 0; i < L; i++) { const t = i / sr, f = lo + (hi - lo) * Math.exp(-t * 26); ph += f / sr * 6.283; lp += ((Math.random() * 2 - 1) - lp) * .3; d[i] = (Math.sin(ph) * Math.exp(-t * 5.5 / len * .75) + lp * nz * 2 * Math.exp(-t * 55)) * .9 * Math.min(1, (L - i) / 600); } return b; }

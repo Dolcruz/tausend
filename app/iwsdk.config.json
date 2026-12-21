@@ -1,0 +1,11 @@
+{
+  "native": {
+    "packageId": "de.zuhause.tausend",
+    "appName": "Tausend",
+    "version": "1.0.0",
+    "icon": "./icon.png",
+    "splash": { "image": "./splash.png", "background": "#1a1420" },
+    "frameRate": 90,
+    "features": { "handTracking": true }
+  }
+}

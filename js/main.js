@@ -11,17 +11,20 @@ import { Game } from './game.js';
 import { Panel } from './panels.js';
 import { lerp } from './util.js';
 
+const APP = globalThis.TAUSEND_APP; // gesetzt von app/start.js, wenn das Spiel als eigene App auf der Quest läuft
+
 const $ = s => document.querySelector(s), canvas = $('#c'), msg = t => { $('#msg').textContent = t; };
 THREE.ColorManagement.enabled = false;
 
 async function boot() {
   await Promise.allSettled([document.fonts.load('40px "Dela Gothic One"'), document.fonts.load('700 40px "Zen Kaku Gothic New"')]);
+  if (APP) await APP.ready;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // Farben sind direkt als Bildschirmwerte gemischt, wie Druckfarben
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFramebufferScaleFactor(1.1);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(72, 1, .05, 500); camera.position.set(0, 1.6, 0);
   buildWorld(scene);
-  const flock = new Flock(scene), fx = new Fx(scene, '"Dela Gothic One", sans-serif'), foes = new Foes(scene, fx), whale = new Whale(scene, foes, fx), sound = new Sound(), input = new Input(canvas);
+  const flock = new Flock(scene), fx = new Fx(scene, '"Dela Gothic One", sans-serif'), foes = new Foes(scene, fx), whale = new Whale(scene, foes, fx), sound = APP ? new APP.Sound() : new Sound(), input = new Input(canvas);
   const game = new Game(scene, flock, foes, whale, fx, sound, input);
   const limbs = buildLimbs(scene), perf = new Panel(scene, .5, .14, 900); perf.mesh.position.set(-.75, .75, -1.7); let showPerf = false, frames = 0, acc = 0, worst = 0;
 
@@ -54,13 +57,14 @@ async function boot() {
   const why = !('xr' in navigator) ? 'Dieser Browser kann kein WebXR. Öffne die Seite im Browser der Quest.' : null;
   if (why) msg(why); else { try { can = await navigator.xr.isSessionSupported('immersive-vr'); } catch { can = false; } const pol = document.permissionsPolicy || document.featurePolicy; if (!can) msg(pol && !pol.allowsFeature('xr-spatial-tracking') ? 'VR ist in diesem eingebetteten Fenster gesperrt. Auf der Quest brauchst du die Seite direkt, nicht im Rahmen.' : 'Keine VR-Brille gefunden. Am Bildschirm geht es trotzdem.'); }
   vrB.hidden = !can; deskB.classList.toggle('main', !can);
-  vrB.onclick = async () => {
+  const enter = async () => {
     try {
-      sound.init(); const s = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }); recentered = false; await renderer.xr.setSession(s); renderer.xr.setFoveation(.6);
+      sound.init(); const ask = APP && navigator.xr.offerSession ? 'offerSession' : 'requestSession', s = await navigator.xr[ask]('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }); recentered = false; await renderer.xr.setSession(s); renderer.xr.setFoveation(.6);
       const r = s.supportedFrameRates; if (r && s.updateTargetFrameRate) { const w = [...r].filter(x => x <= 90).pop(); if (w) s.updateTargetFrameRate(w).catch(() => { }); }
-      s.addEventListener('visibilitychange', () => { paused = s.visibilityState !== 'visible'; if (sound.ctx) paused ? sound.ctx.suspend() : sound.ctx.resume(); }); s.addEventListener('end', () => { sound.ctx?.resume(); leave(); }); begin(true);
-    } catch (e) { msg('VR ließ sich nicht starten: ' + e.message); }
+      s.addEventListener('visibilitychange', () => { paused = s.visibilityState !== 'visible'; if (sound.ctx) paused ? sound.ctx.suspend() : sound.ctx.resume(); }); s.addEventListener('end', () => { sound.ctx?.resume(); leave(); if (APP) setTimeout(enter, 300); }); begin(true);
+    } catch (e) { console.error('VR ließ sich nicht starten: ' + e.message); msg('VR ließ sich nicht starten: ' + e.message); }
   };
+  vrB.onclick = enter; if (APP) enter();
   deskB.onclick = () => begin(false); $('#quit').onclick = leave;
   addEventListener('keydown', e => { if (e.code === 'Escape' && game.live && !renderer.xr.isPresenting) leave(); });
   document.addEventListener('visibilitychange', () => { if (renderer.xr.isPresenting) return; paused = document.hidden; sound.ctx && (document.hidden ? sound.ctx.suspend() : sound.ctx.resume()); });
@@ -76,8 +80,8 @@ function buildLimbs(scene) {
   const cork = [.8, .6, .4], red = [.87, .26, .16], pap = [1, .95, .86]; let n = 0; const A = C.a;
   const cap = (a, b, r, s, c) => { A.iA.array.set([a.x, a.y, a.z, r], n * 4); A.iB.array.set([b.x, b.y, b.z, s], n * 4); A.iC.array.set(c, n * 3); n++; }, at = (h, d) => ({ x: h.pos.x + h.dir.x * d, y: h.pos.y + h.dir.y * d, z: h.pos.z + h.dir.z * d });
   return (input, xr) => {
-    n = 0; for (const h of input.hands) if (h.live) {
-      if (h.joints) { const J = h.joints; for (const f of FINGERS) { let p = J.wrist; f.forEach((k, i) => { cap(p, J[k], i ? .0088 : .016, i > 2 ? .0068 : .0088, pap); p = J[k]; }); } }
+    n = 0; for (const h of input.hands) if (h.live) { // eine erkannte Geste färbt die Finger
+      if (h.joints) { const J = h.joints; for (const f of FINGERS) { let p = J.wrist; const c = h.guard || (h.send && f[0][0] !== 'm' && f[0][0] !== 'r' && f[0][0] !== 'p') ? red : pap; f.forEach((k, i) => { cap(p, J[k], i ? .0088 : .016, i > 2 ? .0068 : .0088, i ? c : pap); p = J[k]; }); } }
       else { cap(at(h, -.05), at(h, .03), .008, .011, cork); cap(at(h, .038), at(h, .045), .0085, .008, red); cap(at(h, .045), at(h, xr ? .36 : .3), .0045, .0024, pap); cap(at(h, xr ? .36 : .3), at(h, xr ? .362 : .302), .0055, .0055, red); }
     } C.count = n;
   };
